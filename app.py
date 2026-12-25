@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -8,6 +9,14 @@ import requests
 from datetime import datetime, timedelta
 
 st.set_page_config(page_title="SatHAudit — Global Satellite Hydro Audit", layout="wide")
+
+# Streamlit Secrets yoki Environment'dan tokenni xavfsiz o'qish
+SECRET_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+if not SECRET_BOT_TOKEN:
+    try:
+        SECRET_BOT_TOKEN = st.secrets.get("TELEGRAM_BOT_TOKEN", "")
+    except Exception:
+        SECRET_BOT_TOKEN = ""
 
 with st.sidebar:
     st.header("Settings / Sozlamalar")
@@ -146,201 +155,3 @@ REGIONS = {
         "zoom": 9,
         "tz": "America/Santiago",
         "farms": [
-            {"id": "LA-501", "name": "Maipo Export Vineyard", "crop": "Vineyard", "area_ha": 125, "lat": -33.680, "lon": -70.920, "green": 0.15, "nir": 0.21},
-            {"id": "LA-502", "name": "Melipilla Citrus Plantation", "crop": "Citrus", "area_ha": 145, "lat": -33.690, "lon": -71.210, "green": 0.10, "nir": 0.31},
-            {"id": "LA-503", "name": "Talagante Flood-Irrigated Corn", "crop": "Corn", "area_ha": 190, "lat": -33.660, "lon": -70.930, "green": 0.27, "nir": 0.14},
-        ]
-    },
-    "Europe — Andalusia Basin (Spain)": {
-        "center": [37.38, -5.98],
-        "zoom": 9,
-        "tz": "Europe/Madrid",
-        "farms": [
-            {"id": "EU-601", "name": "Seville Guadalquivir Orchard", "crop": "Orchard", "area_ha": 145, "lat": 37.320, "lon": -6.080, "green": 0.10, "nir": 0.30},
-            {"id": "EU-602", "name": "Carmona Solar Vineyard", "crop": "Vineyard", "area_ha": 115, "lat": 37.470, "lon": -5.640, "green": 0.16, "nir": 0.22},
-            {"id": "EU-603", "name": "Lebrija Flood-Irrigated Cotton", "crop": "Cotton", "area_ha": 230, "lat": 36.920, "lon": -6.070, "green": 0.28, "nir": 0.13},
-            {"id": "EU-604", "name": "Utrera Cereal Plains", "crop": "Wheat", "area_ha": 165, "lat": 37.180, "lon": -5.780, "green": 0.15, "nir": 0.21},
-        ]
-    },
-    "Oceania — Murray-Darling Basin (Australia)": {
-        "center": [-34.28, 146.05],
-        "zoom": 9,
-        "tz": "Australia/Sydney",
-        "farms": [
-            {"id": "AU-701", "name": "Griffith Murrumbidgee Cotton", "crop": "Cotton", "area_ha": 245, "lat": -34.290, "lon": 146.040, "green": 0.28, "nir": 0.13},
-            {"id": "AU-702", "name": "Leeton Citrus & Orchard", "crop": "Citrus", "area_ha": 135, "lat": -34.550, "lon": 146.400, "green": 0.10, "nir": 0.31},
-            {"id": "AU-703", "name": "Riverina Precision Wheat", "crop": "Wheat", "area_ha": 200, "lat": -34.150, "lon": 145.850, "green": 0.15, "nir": 0.21},
-        ]
-    }
-}
-
-with st.sidebar:
-    selected_region = st.selectbox(t["region_label"], list(REGIONS.keys()))
-
-region_data = REGIONS[selected_region]
-
-st.title(t["title"])
-st.markdown(t["subtitle"])
-
-@st.cache_data(ttl=3600)
-def get_weather_data(lat, lon, tz):
-    url = (
-        f"https://open-meteo.com?"
-        f"latitude={lat}&longitude={lon}&daily=temperature_2m_max,precipitation_sum,et0_fao_evapotranspiration"
-        f"&timezone={tz}&past_days=7&forecast_days=1"
-    )
-    try:
-        resp = requests.get(url, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()["daily"]
-        return pd.DataFrame({
-            "date": data["time"],
-            "temp_max": data["temperature_2m_max"],
-            "precipitation": data["precipitation_sum"],
-            "evapotranspiration": data["et0_fao_evapotranspiration"]
-        })
-    except Exception:
-        dates = [(datetime.now() - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7, -1, -1)]
-        return pd.DataFrame({
-            "date": dates,
-            "temp_max": np.random.uniform(30, 38, len(dates)),
-            "precipitation": np.zeros(len(dates)),
-            "evapotranspiration": np.random.uniform(5.2, 7.4, len(dates))
-        })
-
-def calculate_ndwi(green_band, nir_band):
-    return (green_band - nir_band) / (green_band + nir_band + 1e-6)
-
-CROP_KC = {
-    "Cotton": 1.15,
-    "Wheat": 1.05,
-    "Orchard": 0.90,
-    "Vineyard": 0.80,
-    "Corn": 1.15,
-    "Almonds": 1.00,
-    "Citrus": 0.85,
-    "Alfalfa": 1.10,
-    "Rice": 1.20
-}
-
-def evaluate_irrigation(row, et0, temp_max, t_dict):
-    ndwi = row["ndwi"]
-    area = row["area_ha"]
-    kc = CROP_KC.get(row["crop"], 1.0)
-    daily_need_m3_per_ha = et0 * kc * 10
-
-    if ndwi < -0.25:
-        needed_m3 = int(daily_need_m3_per_ha * 4 * area)
-        best_time = t_dict["time_hot"] if temp_max > 30 else t_dict["time_mild"]
-        advice = t_dict["advice_low"].format(
-            ndwi=ndwi, needed=needed_m3, per_ha=int(needed_m3 / area), time=best_time
-        )
-        return t_dict["status_low"], "orange", 0, needed_m3, advice
-
-    elif -0.25 <= ndwi <= 0.10:
-        next_days = 3 if temp_max > 32 else 5
-        advice = t_dict["advice_opt"].format(ndwi=ndwi, days=next_days)
-        return t_dict["status_opt"], "green", 0, 0, advice
-
-    else:
-        excess_m3 = int(area * 450)
-        advice = t_dict["advice_high"].format(ndwi=ndwi, excess=excess_m3)
-        return t_dict["status_high"], "red", excess_m3, 0, advice
-
-weather_df = get_weather_data(region_data["center"][0], region_data["center"][1], region_data["tz"])
-latest_temp = float(weather_df["temp_max"].iloc[-1])
-latest_et0 = float(weather_df["evapotranspiration"].iloc[-1])
-
-farms_df = pd.DataFrame(region_data["farms"])
-farms_df["ndwi"] = calculate_ndwi(farms_df["green"], farms_df["nir"]).round(3)
-
-model = IsolationForest(contamination=0.3, random_state=42)
-farms_df["anomaly_score"] = model.fit_predict(farms_df[["ndwi"]])
-
-results = farms_df.apply(lambda r: evaluate_irrigation(r, latest_et0, latest_temp, t), axis=1)
-farms_df["status"] = [res[0] for res in results]
-farms_df["color"] = [res[1] for res in results]
-farms_df["excess_water_m3"] = [res[2] for res in results]
-farms_df["needed_water_m3"] = [res[3] for res in results]
-farms_df["ai_advice"] = [res[4] for res in results]
-
-col1, col2, col3, col4 = st.columns(4)
-col1.metric(t["kpi_total"], f"{len(farms_df)}")
-col2.metric(t["kpi_low"], f"{(farms_df['color'] == 'orange').sum()}")
-col3.metric(t["kpi_opt"], f"{(farms_df['color'] == 'green').sum()}")
-col4.metric(t["kpi_high"], f"{(farms_df['color'] == 'red').sum()}")
-
-st.subheader(f"{t['map_header']} — {selected_region}")
-st.caption(t["weather_info"].format(temp=latest_temp, et0=latest_et0))
-
-m = folium.Map(location=region_data["center"], zoom_start=region_data["zoom"])
-
-for _, row in farms_df.iterrows():
-    crop_display = t["crops"].get(row["crop"], row["crop"])
-    popup_html = (
-        f"<b>{row['name']}</b> ({crop_display})<br>"
-        f"{t['popup_area']}: {row['area_ha']} ha | NDWI: {row['ndwi']}<br>"
-        f"<b>{t['popup_status']}:</b> {row['status']}<br>"
-        f"<i>{row['ai_advice']}</i>"
-    )
-    folium.CircleMarker(
-        location=[row["lat"], row["lon"]],
-        radius=12,
-        color=row["color"],
-        fill=True,
-        fill_color=row["color"],
-        fill_opacity=0.8,
-        popup=folium.Popup(popup_html, max_width=300)
-    ).add_to(m)
-
-st_folium(m, width=1100, height=420)
-
-st.subheader(t["advice_header"])
-for _, row in farms_df.iterrows():
-    crop_display = t["crops"].get(row["crop"], row["crop"])
-    header_txt = f"**{row['name']} ({crop_display}, {row['area_ha']} ha):** {row['ai_advice']}"
-    if row["color"] == "orange":
-        st.info(header_txt)
-        st.markdown("---")
-st.subheader("Telegram Farmer Alert Integration / Telegram orqali eslatma yuborish")
-
-with st.expander("Send Live Alert to Farmer's Telegram / Fermer Telegramiga xabar yuborish", expanded=True):
-    col_tg1, col_tg2, col_tg3 = st.columns(3)
-    with col_tg1:
-        tg_token = st.text_input("Bot Token (@BotFather):", type="password", placeholder="123456:ABC-DEF...")
-    with col_tg2:
-        tg_chat_id = st.text_input("Farmer Chat ID (@userinfobot):", placeholder="123456789")
-    with col_tg3:
-        selected_farm_name = st.selectbox("Select Farm / Fermani tanlang:", farms_df["name"].tolist())
-
-    if st.button("Send Telegram Notification / Telegramga yuborish"):
-        if not tg_token or not tg_chat_id:
-            st.warning("Iltimos, avval Bot Token va Chat ID kiriting / Please enter Bot Token and Chat ID.")
-        else:
-            farm_row = farms_df[farms_df["name"] == selected_farm_name].iloc[0]
-            crop_name = t["crops"].get(farm_row["crop"], farm_row["crop"])
-            icon = "🟠" if farm_row["color"] == "orange" else ("🟢" if farm_row["color"] == "green" else "🔴")
-            
-            msg_text = (
-                f"{icon} *SatHAudit — AI Irrigation Alert*\n\n"
-                f"📍 *Region:* {selected_region}\n"
-                f"🚜 *Farm:* {farm_row['name']} ({crop_name}, {farm_row['area_ha']} ha)\n"
-                f"🛰 *NDWI Index:* `{farm_row['ndwi']}`\n"
-                f"📊 *Status:* {farm_row['status']}\n\n"
-                f"💡 *Recommendation:*\n{farm_row['ai_advice']}"
-            )
-            
-            tg_url = f"https://telegram.org{tg_token}/sendMessage"
-            try:
-                r = requests.post(tg_url, json={"chat_id": tg_chat_id, "text": msg_text, "parse_mode": "Markdown"}, timeout=10)
-                if r.status_code == 200:
-                    st.success(f"Xabar Telegramga muvaffaqiyatli yuborildi! ({farm_row['name']})")
-                else:
-                    st.error(f"Xatolik yuz berdi: {r.text}")
-            except Exception as e:
-                st.error(f"Ulanish xatosi: {e}")
-
-    elif row["color"] == "green":
-        st.success(header_txt)
-    else:
-        st.error(header_txt)
