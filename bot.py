@@ -3,15 +3,20 @@ import requests
 import telebot
 from telebot import types
 
-# Token va Web App havolasini o'zingiznikiga almashtiring
-BOT_TOKEN = os.getenv()
-WEB_APP_URL = "https://sathaudit.streamlit.app"  # O'zingizning Streamlit sayt havolangiz
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+if not BOT_TOKEN:
+    raise ValueError(
+        "TELEGRAM_BOT_TOKEN topilmadi! Uni tizimning Secrets / Environment bo'limiga kiriting."
+    )
+
+# Streamlit Cloud ilovangiz havolasini o'zingiznikiga almashtiring
+WEB_APP_URL = os.getenv("WEB_APP_URL", "https://sathaudit.streamlit.app")
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
-user_lang = {}         # Foydalanuvchi tanlagan til ('uz', 'en', 'ru')
-user_temp_data = {}    # Ferma qo'shish jarayonidagi vaqtinchalik ma'lumotlar
-registered_farms = {}  # Foydalanuvchining saqlangan fermalari
+user_lang = {}
+user_temp_data = {}
+registered_farms = {}
 
 TEXTS = {
     "uz": {
@@ -28,7 +33,7 @@ TEXTS = {
         "ask_name": "1️⃣ Fermangiz nomini yozing (masalan: *Koson Paxta Dalasi*):",
         "ask_crop": "2️⃣ Ekin turini tanlang:",
         "ask_area": "3️⃣ Dala maydonini gektarda (ha) raqam bilan yozing (masalan: `120`):",
-        "err_area": "Iltimos, faqat raqam kiriting (masalan: `120`):",
+        "err_area": "Iltimos, musbat raqam kiriting (masalan: `120`):",
         "ask_loc": "4️⃣ Dalangiz lokatsiyasini (📍) yuboring yoki koordinatani `38.90, 65.55` ko'rinishida yozing:",
         "btn_loc": "📍 Dalaning lokatsiyasini yuborish",
         "no_farms": "Sizda hali qo'shilgan fermalar yo'q. *➕ Ferma qo'shish* tugmasini bosing.",
@@ -44,7 +49,7 @@ TEXTS = {
             "Optimal sug'orish me'yori: *{needed:,} m³* (gektariga {per_ha} m³). "
             "Bug'lanishni kamaytirish uchun kechqurun (19:00 dan keyin) yoki erta tongda (05:00–08:00) sug'orish tavsiya etiladi."
         ),
-        "crops": ["Paxta", "G'alla", "Bog'dorchilik", "Uzum", "Makkajo'xori"]
+        "crops": ["Paxta", "G'alla", "Bog'dorchilik", "Uzum", "Makkajo'xori"],
     },
     "en": {
         "welcome": (
@@ -60,7 +65,7 @@ TEXTS = {
         "ask_name": "1️⃣ Enter your farm name (e.g., *Koson Cotton Field*):",
         "ask_crop": "2️⃣ Select your crop type:",
         "ask_area": "3️⃣ Enter field area in hectares (ha) as a number (e.g., `120`):",
-        "err_area": "Please enter numbers only (e.g., `120`):",
+        "err_area": "Please enter a positive number (e.g., `120`):",
         "ask_loc": "4️⃣ Send your farm location (📍) or type coordinates as `38.90, 65.55`:",
         "btn_loc": "📍 Send Farm Location",
         "no_farms": "You have no registered farms yet. Tap *➕ Add Farm* to get started.",
@@ -76,7 +81,7 @@ TEXTS = {
             "Optimal irrigation volume: *{needed:,} m³* ({per_ha} m³/ha). "
             "Irrigate during late evening (after 19:00) or early morning (05:00–08:00) to minimize evaporation."
         ),
-        "crops": ["Cotton", "Wheat", "Orchard", "Vineyard", "Corn"]
+        "crops": ["Cotton", "Wheat", "Orchard", "Vineyard", "Corn"],
     },
     "ru": {
         "welcome": (
@@ -92,7 +97,7 @@ TEXTS = {
         "ask_name": "1️⃣ Введите название фермы (например: *Хлопковое поле Косон*):",
         "ask_crop": "2️⃣ Выберите тип культуры:",
         "ask_area": "3️⃣ Введите площадь поля в гектарах (га) числом (например: `120`):",
-        "err_area": "Пожалуйста, введите только число (например: `120`):",
+        "err_area": "Пожалуйста, введите положительное число (например: `120`):",
         "ask_loc": "4️⃣ Отправьте геолокацию поля (📍) или введите координаты `38.90, 65.55`:",
         "btn_loc": "📍 Отправить геолокацию поля",
         "no_farms": "У вас пока нет добавленных ферм. Нажмите *➕ Добавить ферму*.",
@@ -108,8 +113,8 @@ TEXTS = {
             "Оптимальная норма полива: *{needed:,} м³* ({per_ha} м³/га). "
             "Для снижения испарения рекомендуется поливать вечером (после 19:00) или ранним утром (05:00–08:00)."
         ),
-        "crops": ["Хлопок", "Пшеница", "Сад", "Виноградник", "Кукуруза"]
-    }
+        "crops": ["Хлопок", "Пшеница", "Сад", "Виноградник", "Кукуруза"],
+    },
 }
 
 CROP_KC_MAP = {
@@ -117,22 +122,25 @@ CROP_KC_MAP = {
     "G'alla": 1.05, "Wheat": 1.05, "Пшеница": 1.05,
     "Bog'dorchilik": 0.90, "Orchard": 0.90, "Сад": 0.90,
     "Uzum": 0.80, "Vineyard": 0.80, "Виноградник": 0.80,
-    "Makkajo'xori": 1.15, "Corn": 1.15, "Кукуруза": 1.15
+    "Makkajo'xori": 1.15, "Corn": 1.15, "Кукуруза": 1.15,
 }
 
-def get_lang(chat_id):
+
+def get_lang(chat_id: int) -> str:
     return user_lang.get(chat_id, "uz")
 
-def language_keyboard():
+
+def language_keyboard() -> types.InlineKeyboardMarkup:
     kb = types.InlineKeyboardMarkup(row_width=3)
     kb.add(
         types.InlineKeyboardButton("🇺🇿 O'zbekcha", callback_data="lang_uz"),
         types.InlineKeyboardButton("🇬🇧 English", callback_data="lang_en"),
-        types.InlineKeyboardButton("🇷🇺 Русский", callback_data="lang_ru")
+        types.InlineKeyboardButton("🇷🇺 Русский", callback_data="lang_ru"),
     )
     return kb
 
-def main_menu_keyboard(lang):
+
+def main_menu_keyboard(lang: str) -> types.ReplyKeyboardMarkup:
     t = TEXTS[lang]
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     btn_add = types.KeyboardButton(t["btn_add"])
@@ -142,24 +150,28 @@ def main_menu_keyboard(lang):
     markup.add(btn_add, btn_my, btn_webapp, btn_lang)
     return markup
 
-# /start yoki Tilni o'zgartirish bosilganda
+
 @bot.message_handler(commands=["start"])
-@bot.message_handler(func=lambda m: m.text in [TEXTS["uz"]["btn_lang"], TEXTS["en"]["btn_lang"], TEXTS["ru"]["btn_lang"]])
+@bot.message_handler(
+    func=lambda m: m.text in [TEXTS["uz"]["btn_lang"], TEXTS["en"]["btn_lang"], TEXTS["ru"]["btn_lang"]]
+)
 def ask_language(message):
     bot.send_message(
         message.chat.id,
         "Tilni tanlang / Choose your language / Выберите язык:",
-        reply_markup=language_keyboard()
+        reply_markup=language_keyboard(),
     )
 
-# Til tanlangandan keyin ro'yxatdan o'tkazish va menyuni chiqarish
+
 @bot.callback_query_handler(func=lambda call: call.data.startswith("lang_"))
 def set_language(call):
     chat_id = call.message.chat.id
     lang = call.data.split("_")[1]
+    if lang not in TEXTS:
+        lang = "uz"
     user_lang[chat_id] = lang
     registered_farms.setdefault(chat_id, [])
-    
+
     t = TEXTS[lang]
     user_name = call.from_user.first_name or "User"
 
@@ -171,12 +183,14 @@ def set_language(call):
         chat_id,
         t["welcome"].format(name=user_name),
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(lang)
+        reply_markup=main_menu_keyboard(lang),
     )
     bot.send_message(chat_id, t["webapp_prompt"], reply_markup=inline_app)
 
-# Ferma qo'shish bosqichlari
-@bot.message_handler(func=lambda m: m.text in [TEXTS["uz"]["btn_add"], TEXTS["en"]["btn_add"], TEXTS["ru"]["btn_add"]])
+
+@bot.message_handler(
+    func=lambda m: m.text in [TEXTS["uz"]["btn_add"], TEXTS["en"]["btn_add"], TEXTS["ru"]["btn_add"]]
+)
 def start_add_farm(message):
     chat_id = message.chat.id
     lang = get_lang(chat_id)
@@ -184,9 +198,14 @@ def start_add_farm(message):
     msg = bot.send_message(chat_id, TEXTS[lang]["ask_name"], parse_mode="Markdown")
     bot.register_next_step_handler(msg, step_farm_name)
 
+
 def step_farm_name(message):
     chat_id = message.chat.id
     lang = get_lang(chat_id)
+    if not message.text:
+        msg = bot.send_message(chat_id, TEXTS[lang]["ask_name"], parse_mode="Markdown")
+        bot.register_next_step_handler(msg, step_farm_name)
+        return
     user_temp_data[chat_id]["name"] = message.text.strip()
 
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True, row_width=2)
@@ -196,23 +215,141 @@ def step_farm_name(message):
     msg = bot.send_message(chat_id, TEXTS[lang]["ask_crop"], reply_markup=markup)
     bot.register_next_step_handler(msg, step_farm_crop)
 
+
 def step_farm_crop(message):
     chat_id = message.chat.id
     lang = get_lang(chat_id)
+    if not message.text:
+        msg = bot.send_message(chat_id, TEXTS[lang]["ask_crop"])
+        bot.register_next_step_handler(msg, step_farm_crop)
+        return
     user_temp_data[chat_id]["crop"] = message.text.strip()
 
     msg = bot.send_message(
         chat_id,
         TEXTS[lang]["ask_area"],
         parse_mode="Markdown",
-        reply_markup=types.ReplyKeyboardRemove()
+        reply_markup=types.ReplyKeyboardRemove(),
     )
     bot.register_next_step_handler(msg, step_farm_area)
+
 
 def step_farm_area(message):
     chat_id = message.chat.id
     lang = get_lang(chat_id)
     try:
-        area = float(message.text.replace(",", "."))
+        area = float((message.text or "").replace(",", "."))
+        if area <= 0:
+            raise ValueError("Area must be positive")
     except ValueError:
         msg = bot.send_message(chat_id, TEXTS[lang]["err_area"], parse_mode="Markdown")
+        bot.register_next_step_handler(msg, step_farm_area)
+        return
+
+    user_temp_data[chat_id]["area_ha"] = area
+
+    loc_kb = types.ReplyKeyboardMarkup(resize_keyboard=True, one_time_keyboard=True)
+    loc_kb.add(types.KeyboardButton(TEXTS[lang]["btn_loc"], request_location=True))
+
+    msg = bot.send_message(
+        chat_id,
+        TEXTS[lang]["ask_loc"],
+        parse_mode="Markdown",
+        reply_markup=loc_kb,
+    )
+    bot.register_next_step_handler(msg, step_farm_location)
+
+
+def step_farm_location(message):
+    chat_id = message.chat.id
+    lang = get_lang(chat_id)
+    t = TEXTS[lang]
+
+    if message.location:
+        lat = round(message.location.latitude, 4)
+        lon = round(message.location.longitude, 4)
+    else:
+        try:
+            parts = (message.text or "").split(",")
+            lat = round(float(parts[0].strip()), 4)
+            lon = round(float(parts[1].strip()), 4)
+        except Exception:
+            lat, lon = 38.9000, 65.5500
+
+    farm = user_temp_data.get(chat_id, {"name": "Farm", "crop": "Cotton", "area_ha": 100.0})
+    farm["lat"], farm["lon"] = lat, lon
+
+    et0, temp_max = 6.2, 35.0
+    try:
+        url = (
+            "https://api.open-meteo.com/v1/forecast"
+            f"?latitude={lat}&longitude={lon}"
+            "&daily=temperature_2m_max,et0_fao_evapotranspiration"
+            "&timezone=auto&forecast_days=1"
+        )
+        r = requests.get(url, timeout=8).json()
+        temp_max = float(r["daily"]["temperature_2m_max"][0])
+        et0 = float(r["daily"]["et0_fao_evapotranspiration"][0])
+    except Exception:
+        pass
+
+    kc = CROP_KC_MAP.get(farm["crop"], 1.05)
+    needed_m3 = int(et0 * kc * 10 * 4 * farm["area_ha"])
+    farm["needed_m3"] = needed_m3
+
+    registered_farms.setdefault(chat_id, []).append(farm)
+
+    summary = t["farm_saved"].format(
+        farm_name=farm["name"],
+        crop=farm["crop"],
+        area=farm["area_ha"],
+        lat=lat,
+        lon=lon,
+        temp=temp_max,
+        et0=et0,
+        needed=needed_m3,
+        per_ha=int(needed_m3 / farm["area_ha"]),
+    )
+    bot.send_message(
+        chat_id,
+        summary,
+        parse_mode="Markdown",
+        reply_markup=main_menu_keyboard(lang),
+    )
+
+
+@bot.message_handler(
+    func=lambda m: m.text in [TEXTS["uz"]["btn_my"], TEXTS["en"]["btn_my"], TEXTS["ru"]["btn_my"]]
+)
+def show_my_farms(message):
+    chat_id = message.chat.id
+    lang = get_lang(chat_id)
+    t = TEXTS[lang]
+    farms = registered_farms.get(chat_id, [])
+
+    if not farms:
+        bot.send_message(
+            chat_id,
+            t["no_farms"],
+            parse_mode="Markdown",
+            reply_markup=main_menu_keyboard(lang),
+        )
+        return
+
+    lines = [t["my_farms_title"]]
+    for i, f in enumerate(farms, 1):
+        lines.append(
+            f"{i}. *{f['name']}* ({f['crop']}, {f['area_ha']} ha)\n"
+            f"   📍 `{f['lat']}, {f['lon']}` | 💧 {t['norm_label']}: *{f['needed_m3']:,} m³*"
+        )
+    bot.send_message(
+        chat_id,
+        "\n".join(lines),
+        parse_mode="Markdown",
+        reply_markup=main_menu_keyboard(lang),
+    )
+
+
+if __name__ == "__main__":
+    print("SatHAudit Multilingual Bot ishga tushdi...")
+    bot.infinity_polling()
