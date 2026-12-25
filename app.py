@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 
 st.set_page_config(page_title="SatHAudit — Global Satellite Hydro Audit", layout="wide")
 
-# Sidebar: Til va Hudud tanlash
 with st.sidebar:
     st.header("Settings / Sozlamalar")
     lang_choice = st.radio("Language / Til:", ["English", "O'zbekcha"], index=0)
@@ -18,14 +17,14 @@ with st.sidebar:
 TEXT = {
     "en": {
         "title": "SatHAudit — Global AI Satellite Irrigation Audit & Advisor",
-        "subtitle": "Monitoring global agricultural plains using Sentinel-2 moisture indices (NDWI) and FAO evapotranspiration (ET0) to prevent water waste and optimize irrigation.",
-        "region_label": "Select Monitoring Region:",
-        "kpi_total": "Total Monitored Farms",
+        "subtitle": "Monitoring global water-stressed agricultural basins across 6 continents using Sentinel-2 moisture indices (NDWI) and FAO evapotranspiration (ET0) to prevent water waste and optimize irrigation.",
+        "region_label": "Select Global Agricultural Basin:",
+        "kpi_total": "Monitored Farms",
         "kpi_low": "Irrigation Needed",
         "kpi_opt": "Optimal Moisture",
         "kpi_high": "Over-Irrigation (Waste)",
         "map_header": "Live Geospatial Audit Map",
-        "weather_info": "Max Temp: {temp:.1f}°C | Evapotranspiration (ET0): {et0:.1f} mm/day",
+        "weather_info": "Max Temp: {temp:.1f}°C | Reference Evapotranspiration (ET0): {et0:.1f} mm/day",
         "advice_header": "Automated 3-Stage AI Farmer Advisories",
         "status_low": "Low Moisture (Irrigate)",
         "status_opt": "Optimal Moisture (Sufficient)",
@@ -37,12 +36,16 @@ TEXT = {
         "advice_high": "OVER-IRRIGATION ALERT: Abnormal waterlogging detected (NDWI: {ndwi}). Stop irrigation immediately to save ~{excess:,} m³ of water and prevent soil salinization.",
         "popup_area": "Area",
         "popup_status": "Status",
-        "crops": {"Cotton": "Cotton", "Wheat": "Wheat", "Orchard": "Orchard", "Vineyard": "Vineyard", "Corn": "Corn", "Almonds": "Almonds"}
+        "crops": {
+            "Cotton": "Cotton", "Wheat": "Wheat", "Orchard": "Orchard",
+            "Vineyard": "Vineyard", "Corn": "Corn", "Almonds": "Almonds",
+            "Citrus": "Citrus", "Alfalfa": "Alfalfa", "Rice": "Rice"
+        }
     },
     "uz": {
         "title": "SatHAudit — Global Aqlli Sug‘orish Nazorati va Maslahatchi SI",
-        "subtitle": "Sun'iy yo'ldosh tasvirlari (NDWI) va ob-havo bug'lanish (ET0) ma'lumotlari asosida dunyo bo'ylab fermalarda suv isrofini aniqlovchi va sug'orish bo'yicha aniq tavsiya beruvchi tizim.",
-        "region_label": "Monitoring hududini tanlang:",
+        "subtitle": "Sun'iy yo'ldosh tasvirlari (NDWI) va ob-havo bug'lanish (ET0) ma'lumotlari asosida dunyoning 6 qit'asidagi suv tanqis hududlarda suv isrofini aniqlovchi va sug'orish bo'yicha aniq tavsiya beruvchi tizim.",
+        "region_label": "Global dehqonchilik hududini tanlang:",
         "kpi_total": "Jami fermalar",
         "kpi_low": "Sug'orish kerak",
         "kpi_opt": "Namlik yetarli",
@@ -60,7 +63,11 @@ TEXT = {
         "advice_high": "ORTIQCHA SUV SARFI: Dalada suv to'planishi aniqlandi (NDWI: {ndwi}). Sug'orishni darhol to'xtatib, ~{excess:,} m³ suvni tejashingiz va sho'rlanishning oldini olishingiz mumkin.",
         "popup_area": "Maydon",
         "popup_status": "Holat",
-        "crops": {"Cotton": "Paxta", "Wheat": "G'alla", "Orchard": "Bog'dorchilik", "Vineyard": "Uzum", "Corn": "Makkajo'xori", "Almonds": "Bodomzor"}
+        "crops": {
+            "Cotton": "Paxta", "Wheat": "G'alla", "Orchard": "Bog'dorchilik",
+            "Vineyard": "Uzum", "Corn": "Makkajo'xori", "Almonds": "Bodomzor",
+            "Citrus": "Sitrus bog'lar", "Alfalfa": "Beda", "Rice": "Sholi"
+        }
     }
 }
 
@@ -80,15 +87,36 @@ REGIONS = {
             {"id": "UZ-106", "name": "South Koson Canal Massif", "crop": "Cotton", "area_ha": 195, "lat": 39.015, "lon": 65.610, "green": 0.29, "nir": 0.13},
         ]
     },
-    "North America — Central Valley, California (USA)": {
-        "center": [36.75, -119.78],
+    "Central Asia — Turkistan & Kyzylorda (Kazakhstan)": {
+        "center": [43.30, 68.25],
         "zoom": 9,
-        "tz": "America/Los_Angeles",
+        "tz": "Asia/Almaty",
         "farms": [
-            {"id": "US-201", "name": "Fresno West Almond Grove", "crop": "Almonds", "area_ha": 180, "lat": 36.720, "lon": -120.050, "green": 0.10, "nir": 0.31},
-            {"id": "US-202", "name": "Madera Precision Vineyard", "crop": "Vineyard", "area_ha": 130, "lat": 36.960, "lon": -120.060, "green": 0.15, "nir": 0.21},
-            {"id": "US-203", "name": "San Joaquin South Cotton", "crop": "Cotton", "area_ha": 260, "lat": 36.520, "lon": -119.850, "green": 0.28, "nir": 0.14},
-            {"id": "US-204", "name": "Kings River Orchard", "crop": "Orchard", "area_ha": 140, "lat": 36.600, "lon": -119.550, "green": 0.16, "nir": 0.22},
+            {"id": "KZ-111", "name": "Turkistan Syr Darya Cotton", "crop": "Cotton", "area_ha": 230, "lat": 43.250, "lon": 68.180, "green": 0.28, "nir": 0.14},
+            {"id": "KZ-112", "name": "Shardara Steppe Wheat", "crop": "Wheat", "area_ha": 190, "lat": 41.280, "lon": 67.980, "green": 0.10, "nir": 0.31},
+            {"id": "KZ-113", "name": "Sauran Drip Orchard", "crop": "Orchard", "area_ha": 85, "lat": 43.450, "lon": 67.900, "green": 0.15, "nir": 0.21},
+            {"id": "KZ-114", "name": "Arys Canal Alfalfa Massif", "crop": "Alfalfa", "area_ha": 175, "lat": 42.430, "lon": 68.800, "green": 0.26, "nir": 0.15},
+        ]
+    },
+    "Central Asia — Mary & Lebap Oases (Turkmenistan)": {
+        "center": [37.60, 61.83],
+        "zoom": 9,
+        "tz": "Asia/Ashgabat",
+        "farms": [
+            {"id": "TM-121", "name": "Karakum Canal Cotton Belt", "crop": "Cotton", "area_ha": 250, "lat": 37.550, "lon": 61.750, "green": 0.29, "nir": 0.13},
+            {"id": "TM-122", "name": "Murgab Oasis Wheat Sector", "crop": "Wheat", "area_ha": 180, "lat": 37.680, "lon": 61.950, "green": 0.09, "nir": 0.30},
+            {"id": "TM-123", "name": "Bayramali Vineyards", "crop": "Vineyard", "area_ha": 95, "lat": 37.610, "lon": 62.160, "green": 0.16, "nir": 0.22},
+        ]
+    },
+    "Middle East & Africa — Nile Delta & Valley (Egypt)": {
+        "center": [30.80, 31.00],
+        "zoom": 9,
+        "tz": "Africa/Cairo",
+        "farms": [
+            {"id": "AF-201", "name": "Kafr El Sheikh Cotton Zone", "crop": "Cotton", "area_ha": 170, "lat": 31.110, "lon": 30.940, "green": 0.27, "nir": 0.14},
+            {"id": "AF-202", "name": "Beheira Desert Citrus Farm", "crop": "Citrus", "area_ha": 130, "lat": 30.650, "lon": 30.450, "green": 0.10, "nir": 0.31},
+            {"id": "AF-203", "name": "Gharbia Precision Wheat", "crop": "Wheat", "area_ha": 140, "lat": 30.870, "lon": 31.030, "green": 0.15, "nir": 0.21},
+            {"id": "AF-204", "name": "Sharqia Maize Floodplain", "crop": "Corn", "area_ha": 185, "lat": 30.730, "lon": 31.630, "green": 0.28, "nir": 0.13},
         ]
     },
     "South Asia — Punjab Basin (India / Pakistan)": {
@@ -102,15 +130,46 @@ REGIONS = {
             {"id": "SA-304", "name": "Doaba Maize Fields", "crop": "Corn", "area_ha": 175, "lat": 31.050, "lon": 75.920, "green": 0.26, "nir": 0.15},
         ]
     },
+    "North America — Central Valley, California (USA)": {
+        "center": [36.75, -119.78],
+        "zoom": 9,
+        "tz": "America/Los_Angeles",
+        "farms": [
+            {"id": "NA-401", "name": "Fresno West Almond Grove", "crop": "Almonds", "area_ha": 180, "lat": 36.720, "lon": -120.050, "green": 0.10, "nir": 0.31},
+            {"id": "NA-402", "name": "Madera Precision Vineyard", "crop": "Vineyard", "area_ha": 130, "lat": 36.960, "lon": -120.060, "green": 0.15, "nir": 0.21},
+            {"id": "NA-403", "name": "San Joaquin South Cotton", "crop": "Cotton", "area_ha": 260, "lat": 36.520, "lon": -119.850, "green": 0.28, "nir": 0.14},
+            {"id": "NA-404", "name": "Kings River Orchard", "crop": "Orchard", "area_ha": 140, "lat": 36.600, "lon": -119.550, "green": 0.16, "nir": 0.22},
+        ]
+    },
+    "South America — Maipo & Limari Valleys (Chile)": {
+        "center": [-33.60, -70.85],
+        "zoom": 9,
+        "tz": "America/Santiago",
+        "farms": [
+            {"id": "LA-501", "name": "Maipo Export Vineyard", "crop": "Vineyard", "area_ha": 125, "lat": -33.680, "lon": -70.920, "green": 0.15, "nir": 0.21},
+            {"id": "LA-502", "name": "Melipilla Citrus Plantation", "crop": "Citrus", "area_ha": 145, "lat": -33.690, "lon": -71.210, "green": 0.10, "nir": 0.31},
+            {"id": "LA-503", "name": "Talagante Flood-Irrigated Corn", "crop": "Corn", "area_ha": 190, "lat": -33.660, "lon": -70.930, "green": 0.27, "nir": 0.14},
+        ]
+    },
     "Europe — Andalusia Basin (Spain)": {
         "center": [37.38, -5.98],
         "zoom": 9,
         "tz": "Europe/Madrid",
         "farms": [
-            {"id": "EU-401", "name": "Seville Guadalquivir Orchard", "crop": "Orchard", "area_ha": 145, "lat": 37.320, "lon": -6.080, "green": 0.10, "nir": 0.30},
-            {"id": "EU-402", "name": "Carmona Solar Vineyard", "crop": "Vineyard", "area_ha": 115, "lat": 37.470, "lon": -5.640, "green": 0.16, "nir": 0.22},
-            {"id": "EU-403", "name": "Lebrija Flood-Irrigated Cotton", "crop": "Cotton", "area_ha": 230, "lat": 36.920, "lon": -6.070, "green": 0.28, "nir": 0.13},
-            {"id": "EU-404", "name": "Utrera Cereal Plains", "crop": "Wheat", "area_ha": 165, "lat": 37.180, "lon": -5.780, "green": 0.15, "nir": 0.21},
+            {"id": "EU-601", "name": "Seville Guadalquivir Orchard", "crop": "Orchard", "area_ha": 145, "lat": 37.320, "lon": -6.080, "green": 0.10, "nir": 0.30},
+            {"id": "EU-602", "name": "Carmona Solar Vineyard", "crop": "Vineyard", "area_ha": 115, "lat": 37.470, "lon": -5.640, "green": 0.16, "nir": 0.22},
+            {"id": "EU-603", "name": "Lebrija Flood-Irrigated Cotton", "crop": "Cotton", "area_ha": 230, "lat": 36.920, "lon": -6.070, "green": 0.28, "nir": 0.13},
+            {"id": "EU-604", "name": "Utrera Cereal Plains", "crop": "Wheat", "area_ha": 165, "lat": 37.180, "lon": -5.780, "green": 0.15, "nir": 0.21},
+        ]
+    },
+    "Oceania — Murray-Darling Basin (Australia)": {
+        "center": [-34.28, 146.05],
+        "zoom": 9,
+        "tz": "Australia/Sydney",
+        "farms": [
+            {"id": "AU-701", "name": "Griffith Murrumbidgee Cotton", "crop": "Cotton", "area_ha": 245, "lat": -34.290, "lon": 146.040, "green": 0.28, "nir": 0.13},
+            {"id": "AU-702", "name": "Leeton Citrus & Orchard", "crop": "Citrus", "area_ha": 135, "lat": -34.550, "lon": 146.400, "green": 0.10, "nir": 0.31},
+            {"id": "AU-703", "name": "Riverina Precision Wheat", "crop": "Wheat", "area_ha": 200, "lat": -34.150, "lon": 145.850, "green": 0.15, "nir": 0.21},
         ]
     }
 }
@@ -158,7 +217,10 @@ CROP_KC = {
     "Orchard": 0.90,
     "Vineyard": 0.80,
     "Corn": 1.15,
-    "Almonds": 1.00
+    "Almonds": 1.00,
+    "Citrus": 0.85,
+    "Alfalfa": 1.10,
+    "Rice": 1.20
 }
 
 def evaluate_irrigation(row, et0, temp_max, t_dict):
