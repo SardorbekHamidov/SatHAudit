@@ -1,3 +1,4 @@
+import html
 import os
 import requests
 import telebot
@@ -8,6 +9,10 @@ if not BOT_TOKEN:
     raise ValueError(
         "TELEGRAM_BOT_TOKEN topilmadi! Uni tizimning Secrets / Environment bo'limiga kiriting."
     )
+
+# Fermerlar ma'lumotini yuborish uchun admin kanal ID yoki @username
+# Masalan: -1001234567890 (yopiq kanal) yoki @sathaudit_admin (ochiq kanal)
+ADMIN_CHANNEL_ID = os.getenv("ADMIN_CHANNEL_ID", "5821021741").strip()
 
 # Streamlit Cloud ilovangiz havolasini o'zingiznikiga almashtiring
 WEB_APP_URL = os.getenv("WEB_APP_URL", "https://sathaudit.streamlit.app")
@@ -128,6 +133,32 @@ CROP_KC_MAP = {
 
 def get_lang(chat_id: int) -> str:
     return user_lang.get(chat_id, "uz")
+
+
+def notify_admin_channel(user, farm: dict, lat: float, lon: float, temp_max: float, et0: float):
+    """Yangi qo'shilgan fermer va ferma ma'lumotlarini admin kanalga yuboradi."""
+    if not ADMIN_CHANNEL_ID:
+        return
+
+    full_name = " ".join(filter(None, [user.first_name, user.last_name])) or "Noma'lum"
+    username = f"@{user.username}" if user.username else "yo'q"
+    user_id = user.id
+
+    admin_msg = (
+        "🆕 <b>Yangi fermer va ferma qo'shildi!</b>\n\n"
+        f"👤 <b>Ism:</b> {html.escape(full_name)}\n"
+        f"🔗 <b>Login:</b> {html.escape(username)}\n"
+        f"🆔 <b>Telegram ID:</b> <code>{user_id}</code>\n\n"
+        f"🚜 <b>Ferma:</b> {html.escape(str(farm['name']))}\n"
+        f"🌱 <b>Ekin:</b> {html.escape(str(farm['crop']))} | <b>Maydon:</b> {farm['area_ha']} ha\n"
+        f"📍 <b>Koordinata:</b> <code>{lat}, {lon}</code>\n"
+        f"🌡 <b>Harorat:</b> {temp_max:.1f}°C | <b>ET0:</b> {et0:.1f} mm\n"
+        f"💧 <b>Tavsiya etilgan me'yor:</b> {farm['needed_m3']:,} m³"
+    )
+    try:
+        bot.send_message(ADMIN_CHANNEL_ID, admin_msg, parse_mode="HTML")
+    except Exception as e:
+        print(f"Admin kanalga yuborishda xatolik: {e}")
 
 
 def language_keyboard() -> types.InlineKeyboardMarkup:
@@ -298,6 +329,9 @@ def step_farm_location(message):
     farm["needed_m3"] = needed_m3
 
     registered_farms.setdefault(chat_id, []).append(farm)
+
+    # Fermer logini, Telegram ID va ferma ma'lumotlarini admin kanalga yuborish
+    notify_admin_channel(message.from_user, farm, lat, lon, temp_max, et0)
 
     summary = t["farm_saved"].format(
         farm_name=farm["name"],
