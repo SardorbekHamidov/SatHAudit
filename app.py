@@ -301,6 +301,45 @@ for _, row in farms_df.iterrows():
     header_txt = f"**{row['name']} ({crop_display}, {row['area_ha']} ha):** {row['ai_advice']}"
     if row["color"] == "orange":
         st.info(header_txt)
+        st.markdown("---")
+st.subheader("Telegram Farmer Alert Integration / Telegram orqali eslatma yuborish")
+
+with st.expander("Send Live Alert to Farmer's Telegram / Fermer Telegramiga xabar yuborish", expanded=True):
+    col_tg1, col_tg2, col_tg3 = st.columns(3)
+    with col_tg1:
+        tg_token = st.text_input("Bot Token (@BotFather):", type="password", placeholder="123456:ABC-DEF...")
+    with col_tg2:
+        tg_chat_id = st.text_input("Farmer Chat ID (@userinfobot):", placeholder="123456789")
+    with col_tg3:
+        selected_farm_name = st.selectbox("Select Farm / Fermani tanlang:", farms_df["name"].tolist())
+
+    if st.button("Send Telegram Notification / Telegramga yuborish"):
+        if not tg_token or not tg_chat_id:
+            st.warning("Iltimos, avval Bot Token va Chat ID kiriting / Please enter Bot Token and Chat ID.")
+        else:
+            farm_row = farms_df[farms_df["name"] == selected_farm_name].iloc[0]
+            crop_name = t["crops"].get(farm_row["crop"], farm_row["crop"])
+            icon = "🟠" if farm_row["color"] == "orange" else ("🟢" if farm_row["color"] == "green" else "🔴")
+            
+            msg_text = (
+                f"{icon} *SatHAudit — AI Irrigation Alert*\n\n"
+                f"📍 *Region:* {selected_region}\n"
+                f"🚜 *Farm:* {farm_row['name']} ({crop_name}, {farm_row['area_ha']} ha)\n"
+                f"🛰 *NDWI Index:* `{farm_row['ndwi']}`\n"
+                f"📊 *Status:* {farm_row['status']}\n\n"
+                f"💡 *Recommendation:*\n{farm_row['ai_advice']}"
+            )
+            
+            tg_url = f"https://telegram.org{tg_token}/sendMessage"
+            try:
+                r = requests.post(tg_url, json={"chat_id": tg_chat_id, "text": msg_text, "parse_mode": "Markdown"}, timeout=10)
+                if r.status_code == 200:
+                    st.success(f"Xabar Telegramga muvaffaqiyatli yuborildi! ({farm_row['name']})")
+                else:
+                    st.error(f"Xatolik yuz berdi: {r.text}")
+            except Exception as e:
+                st.error(f"Ulanish xatosi: {e}")
+
     elif row["color"] == "green":
         st.success(header_txt)
     else:
