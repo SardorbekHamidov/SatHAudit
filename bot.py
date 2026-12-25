@@ -1,5 +1,9 @@
+import base64
 import html
+import json
 import os
+from urllib.parse import urlencode
+
 import requests
 import telebot
 from telebot import types
@@ -15,7 +19,7 @@ if not BOT_TOKEN:
 ADMIN_CHANNEL_ID = os.getenv("ADMIN_CHANNEL_ID", "").strip()
 
 # Streamlit Cloud ilovangiz havolasini o'zingiznikiga almashtiring
-WEB_APP_URL = os.getenv("WEB_APP_URL", "https://sathaudit.streamlit.app")
+WEB_APP_URL = os.getenv("WEB_APP_URL", "https://sathaudit.streamlit.app").rstrip("/")
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
@@ -64,6 +68,7 @@ TEXTS = {
         "edit_prompt_area": "Yangi maydonni gektarda (ha) yozing (masalan: `150`):",
         "edit_prompt_loc": "Yangi lokatsiyani (📍) yuboring yoki koordinatani `38.90, 65.55` ko'rinishida yozing:",
         "edit_saved": "✅ *{name}* fermasi yangilandi!",
+        "open_my_map": "🗺 Faqat o'zingizning fermangizni saytda ko'rish:",
         "farm_saved": (
             "✅ *Ferma qo'shildi va SatHAudit SI tahlilidan o'tdi!*\n\n"
             "🚜 *Ferma:* {farm_name}\n"
@@ -116,6 +121,7 @@ TEXTS = {
         "edit_prompt_area": "Enter the new area in hectares (ha) (e.g., `150`):",
         "edit_prompt_loc": "Send the new location (📍) or type coordinates as `38.90, 65.55`:",
         "edit_saved": "✅ *{name}* has been updated!",
+        "open_my_map": "🗺 View only your farm(s) on the website:",
         "farm_saved": (
             "✅ *Farm Added & Analyzed by SatHAudit AI!*\n\n"
             "🚜 *Farm:* {farm_name}\n"
@@ -168,6 +174,7 @@ TEXTS = {
         "edit_prompt_area": "Введите новую площадь в гектарах (га) (например: `150`):",
         "edit_prompt_loc": "Отправьте новую геолокацию (📍) или введите координаты `38.90, 65.55`:",
         "edit_saved": "✅ Ферма *{name}* обновлена!",
+        "open_my_map": "🗺 Посмотреть только ваши фермы на сайте:",
         "farm_saved": (
             "✅ *Ферма добавлена и проанализирована ИИ SatHAudit!*\n\n"
             "🚜 *Ферма:* {farm_name}\n"
@@ -193,6 +200,33 @@ CROP_KC_MAP = {
 
 def get_lang(chat_id: int) -> str:
     return user_lang.get(chat_id, "uz")
+
+
+def build_personal_webapp_url(chat_id: int) -> str:
+    """Faqat shu foydalanuvchining fermalarini o'z ichiga olgan shaxsiy Web App havolasini yasaydi."""
+    lang = get_lang(chat_id)
+    farms = registered_farms.get(chat_id, [])
+    if not farms:
+        return f"{WEB_APP_URL}/?{urlencode({'lang': 'uz' if lang == 'uz' else 'en', 'uid': str(chat_id)})}"
+
+    compact = [
+        {
+            "n": f["name"],
+            "c": f["crop"],
+            "a": f["area_ha"],
+            "la": f["lat"],
+            "lo": f["lon"],
+        }
+        for f in farms
+    ]
+    payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    params = {
+        "lang": "uz" if lang == "uz" else "en",
+        "uid": str(chat_id),
+        "farms": encoded,
+    }
+    return f"{WEB_APP_URL}/?{urlencode(params)}"
 
 
 def fetch_weather(lat: float, lon: float) -> tuple[float, float]:
@@ -255,12 +289,13 @@ def language_keyboard() -> types.InlineKeyboardMarkup:
     return kb
 
 
-def main_menu_keyboard(lang: str) -> types.ReplyKeyboardMarkup:
+def main_menu_keyboard(lang: str, chat_id: int | None = None) -> types.ReplyKeyboardMarkup:
     t = TEXTS[lang]
+    url = build_personal_webapp_url(chat_id) if chat_id is not None else WEB_APP_URL
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     btn_add = types.KeyboardButton(t["btn_add"])
     btn_my = types.KeyboardButton(t["btn_my"])
-    btn_webapp = types.KeyboardButton(t["btn_webapp"], web_app=types.WebAppInfo(WEB_APP_URL))
+    btn_webapp = types.KeyboardButton(t["btn_webapp"], web_app=types.WebAppInfo(url))
     btn_lang = types.KeyboardButton(t["btn_lang"])
     markup.add(btn_add, btn_my, btn_webapp, btn_lang)
     return markup
@@ -291,6 +326,10 @@ def build_farms_text_and_kb(chat_id: int) -> tuple[str, types.InlineKeyboardMark
             types.InlineKeyboardButton(del_label, callback_data=f"del_ask_{idx}"),
         )
 
+    # Faqat shu foydalanuvchining fermalarini ochuvchi shaxsiy Web App tugmasi
+    personal_url = build_personal_webapp_url(chat_id)
+    kb.add(types.InlineKeyboardButton(t["btn_webapp"], web_app=types.WebAppInfo(personal_url)))
+
     return "\n".join(lines), kb
 
 
@@ -319,14 +358,19 @@ def set_language(call):
     user_name = call.from_user.first_name or "User"
 
     inline_app = types.InlineKeyboardMarkup()
-    inline_app.add(types.InlineKeyboardButton(t["btn_webapp"], web_app=types.WebAppInfo(WEB_APP_URL)))
+    inline_app.add(
+        types.InlineKeyboardButton(
+            t["btn_webapp"],
+            web_app=types.WebAppInfo(build_personal_webapp_url(chat_id)),
+        )
+    )
 
     bot.answer_callback_query(call.id)
     bot.send_message(
         chat_id,
         t["welcome"].format(name=user_name),
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(lang),
+        reply_markup=main_menu_keyboard(lang, chat_id),
     )
     bot.send_message(chat_id, t["webapp_prompt"], reply_markup=inline_app)
 
@@ -447,8 +491,17 @@ def step_farm_location(message):
         chat_id,
         summary,
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(lang),
+        reply_markup=main_menu_keyboard(lang, chat_id),
     )
+
+    inline_personal = types.InlineKeyboardMarkup()
+    inline_personal.add(
+        types.InlineKeyboardButton(
+            t["btn_webapp"],
+            web_app=types.WebAppInfo(build_personal_webapp_url(chat_id)),
+        )
+    )
+    bot.send_message(chat_id, t["open_my_map"], reply_markup=inline_personal)
 
 
 @bot.message_handler(
@@ -461,7 +514,7 @@ def show_my_farms(message):
         chat_id,
         text,
         parse_mode="Markdown",
-        reply_markup=kb if kb else main_menu_keyboard(get_lang(chat_id)),
+        reply_markup=kb if kb else main_menu_keyboard(get_lang(chat_id), chat_id),
     )
 
 
@@ -613,7 +666,7 @@ def finish_edit(chat_id: int, idx: int):
         chat_id,
         t["edit_saved"].format(name=farm["name"]),
         parse_mode="Markdown",
-        reply_markup=main_menu_keyboard(lang),
+        reply_markup=main_menu_keyboard(lang, chat_id),
     )
     text, kb = build_farms_text_and_kb(chat_id)
     bot.send_message(chat_id, text, parse_mode="Markdown", reply_markup=kb)

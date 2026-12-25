@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 from datetime import datetime, timedelta
 
@@ -23,12 +25,55 @@ if not SECRET_BOT_TOKEN:
     except Exception:
         SECRET_BOT_TOKEN = ""
 
+
+def load_personal_farms_from_url():
+    """Telegram Web App havolasidagi ?farms=... parametridan faqat shu foydalanuvchining fermalarini o'qiydi."""
+    raw = st.query_params.get("farms", "")
+    user_id = st.query_params.get("uid", "")
+    user_lang_param = st.query_params.get("lang", "")
+    if not raw:
+        return [], user_id, user_lang_param
+    try:
+        # base64 urlsafe decode (padding bilan)
+        padded = raw + "=" * (-len(raw) % 4)
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+        items = json.loads(decoded)
+        crop_map = {
+            "Paxta": "Cotton", "Cotton": "Cotton", "Хлопок": "Cotton",
+            "G'alla": "Wheat", "Wheat": "Wheat", "Пшеница": "Wheat",
+            "Bog'dorchilik": "Orchard", "Orchard": "Orchard", "Сад": "Orchard",
+            "Uzum": "Vineyard", "Vineyard": "Vineyard", "Виноградник": "Vineyard",
+            "Makkajo'xori": "Corn", "Corn": "Corn", "Кукуруза": "Corn",
+        }
+        farms = []
+        for idx, item in enumerate(items, 1):
+            raw_crop = str(item.get("c", "Cotton"))
+            farms.append(
+                {
+                    "id": f"MY-{idx}",
+                    "name": str(item.get("n", f"Farm #{idx}")),
+                    "crop": crop_map.get(raw_crop, raw_crop),
+                    "area_ha": float(item.get("a", 1.0)),
+                    "lat": float(item.get("la", 38.90)),
+                    "lon": float(item.get("lo", 65.55)),
+                    "green": float(item.get("g", 0.14)),
+                    "nir": float(item.get("ni", 0.24)),
+                }
+            )
+        return farms, str(user_id), str(user_lang_param)
+    except Exception:
+        return [], str(user_id), str(user_lang_param)
+
+
+personal_farms, url_user_id, url_lang = load_personal_farms_from_url()
+default_lang_idx = 1 if url_lang == "uz" else 0
+
 with st.sidebar:
     st.header("Settings / Sozlamalar")
     lang_choice = st.radio(
         "Language / Til:",
         ["English", "O'zbekcha"],
-        index=0,
+        index=default_lang_idx,
     )
 
 lang = "en" if lang_choice == "English" else "uz"
@@ -36,17 +81,25 @@ lang = "en" if lang_choice == "English" else "uz"
 TEXT = {
     "en": {
         "title": "SatHAudit — Global AI Satellite Irrigation Audit & Advisor",
+        "personal_title": "SatHAudit — My Personal Farm Audit",
         "subtitle": (
             "Monitoring global water-stressed agricultural basins across 6 continents "
             "using Sentinel-2 moisture indices (NDWI) and FAO evapotranspiration (ET0) "
             "to prevent water waste and optimize irrigation."
         ),
+        "personal_subtitle": (
+            "Personal view: only the farms registered under your Telegram account are displayed here."
+        ),
+        "view_mode_label": "View Mode:",
+        "mode_personal": "My Farms Only",
+        "mode_global": "Global Demo Basins",
         "region_label": "Select Global Agricultural Basin:",
         "kpi_total": "Monitored Farms",
         "kpi_low": "Irrigation Needed",
         "kpi_opt": "Optimal Moisture",
         "kpi_high": "Over-Irrigation (Waste)",
         "map_header": "Live Geospatial Audit Map",
+        "personal_basin_name": "My Registered Farms",
         "weather_info": "Max Temp: {temp:.1f}°C | Reference Evapotranspiration (ET0): {et0:.1f} mm/day",
         "advice_header": "Automated 3-Stage AI Farmer Advisories",
         "status_low": "Low Moisture (Irrigate)",
@@ -93,17 +146,25 @@ TEXT = {
     },
     "uz": {
         "title": "SatHAudit — Global Aqlli Sug‘orish Nazorati va Maslahatchi SI",
+        "personal_title": "SatHAudit — Mening shaxsiy fermalarim auditi",
         "subtitle": (
             "Sun'iy yo'ldosh tasvirlari (NDWI) va ob-havo bug'lanish (ET0) ma'lumotlari asosida "
             "dunyoning 6 qit'asidagi suv tanqis hududlarda suv isrofini aniqlovchi va "
             "sug'orish bo'yicha aniq tavsiya beruvchi tizim."
         ),
+        "personal_subtitle": (
+            "Shaxsiy rejim: bu yerda faqat Telegram orqali o'zingiz qo'shgan fermalaringiz ko'rsatiladi."
+        ),
+        "view_mode_label": "Ko'rish rejimi:",
+        "mode_personal": "Faqat mening fermalarim",
+        "mode_global": "Global demo havzalar",
         "region_label": "Global dehqonchilik hududini tanlang:",
         "kpi_total": "Jami fermalar",
         "kpi_low": "Sug'orish kerak",
         "kpi_opt": "Namlik yetarli",
         "kpi_high": "Ortiqcha suv (Isrof)",
         "map_header": "Jonli Geofazoviy Audit Xaritasi",
+        "personal_basin_name": "Mening fermalarim",
         "weather_info": "Maks. harorat: {temp:.1f}°C | Bug'lanish (ET0): {et0:.1f} mm/kun",
         "advice_header": "Fermerlarga yuboriladigan 3 bosqichli SI maslahatlari",
         "status_low": "Namlik kam (Sug'orish kerak)",
@@ -254,13 +315,35 @@ REGIONS = {
     },
 }
 
+is_personal_mode = False
 with st.sidebar:
-    selected_region = st.selectbox(t["region_label"], list(REGIONS.keys()))
+    if personal_farms:
+        mode = st.radio(
+            t["view_mode_label"],
+            [t["mode_personal"], t["mode_global"]],
+            index=0,
+        )
+        is_personal_mode = mode == t["mode_personal"]
 
-region_data = REGIONS[selected_region]
+    if not is_personal_mode:
+        selected_region = st.selectbox(t["region_label"], list(REGIONS.keys()))
 
-st.title(t["title"])
-st.markdown(t["subtitle"])
+if is_personal_mode:
+    avg_lat = sum(f["lat"] for f in personal_farms) / len(personal_farms)
+    avg_lon = sum(f["lon"] for f in personal_farms) / len(personal_farms)
+    selected_region = t["personal_basin_name"]
+    region_data = {
+        "center": [avg_lat, avg_lon],
+        "zoom": 13 if len(personal_farms) == 1 else 10,
+        "tz": "auto",
+        "farms": personal_farms,
+    }
+    st.title(t["personal_title"])
+    st.markdown(t["personal_subtitle"])
+else:
+    region_data = REGIONS[selected_region]
+    st.title(t["title"])
+    st.markdown(t["subtitle"])
 
 
 @st.cache_data(ttl=3600)
@@ -325,7 +408,7 @@ def evaluate_irrigation(row: pd.Series, et0: float, temp_max: float, t_dict: dic
         advice = t_dict["advice_low"].format(
             ndwi=ndwi,
             needed=needed_m3,
-            per_ha=int(needed_m3 / area),
+            per_ha=int(needed_m3 / area) if area > 0 else 0,
             time=best_time,
         )
         return t_dict["status_low"], "orange", 0, needed_m3, advice
@@ -351,8 +434,11 @@ latest_et0 = float(weather_df["evapotranspiration"].iloc[-1])
 farms_df = pd.DataFrame(region_data["farms"])
 farms_df["ndwi"] = calculate_ndwi(farms_df["green"], farms_df["nir"]).round(3)
 
-model = IsolationForest(contamination=0.3, random_state=42)
-farms_df["anomaly_score"] = model.fit_predict(farms_df[["ndwi"]])
+if len(farms_df) >= 2:
+    model = IsolationForest(contamination=0.3, random_state=42)
+    farms_df["anomaly_score"] = model.fit_predict(farms_df[["ndwi"]])
+else:
+    farms_df["anomaly_score"] = 1
 
 results = farms_df.apply(
     lambda r: evaluate_irrigation(r, latest_et0, latest_temp, t),
@@ -412,7 +498,11 @@ st.subheader(t["tg_header"])
 with st.expander(t["tg_expander"], expanded=True):
     col_tg1, col_tg2 = st.columns(2)
     with col_tg1:
-        tg_chat_id = st.text_input(t["tg_chat_id"], placeholder="123456789")
+        tg_chat_id = st.text_input(
+            t["tg_chat_id"],
+            value=url_user_id if is_personal_mode else "",
+            placeholder="123456789",
+        )
     with col_tg2:
         selected_farm_name = st.selectbox(t["tg_select_farm"], farms_df["name"].tolist())
 
