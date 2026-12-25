@@ -4,7 +4,7 @@ import telebot
 from telebot import types
 
 # Token va Web App havolasini o'zingiznikiga almashtiring
-BOT_TOKEN = os.getenv(8686840315:AAEX16eINpzbZJlJm3hxtIWOQznC89iAn4A)
+BOT_TOKEN = os.getenv()
 WEB_APP_URL = "https://sathaudit.streamlit.app"  # O'zingizning Streamlit sayt havolangiz
 
 bot = telebot.TeleBot(BOT_TOKEN)
