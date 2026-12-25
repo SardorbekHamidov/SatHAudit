@@ -16,7 +16,7 @@ if not BOT_TOKEN:
 
 # Fermerlar ma'lumotini yuborish uchun admin kanal ID yoki @username
 # Masalan: -1001234567890 (yopiq kanal) yoki @sathaudit_admin (ochiq kanal)
-ADMIN_CHANNEL_ID = os.getenv("ADMIN_CHANNEL_ID", "").strip()
+ADMIN_CHANNEL_ID = os.getenv("ADMIN_CHANNEL_ID", "5821021741").strip()
 
 # Streamlit Cloud ilovangiz havolasini o'zingiznikiga almashtiring
 WEB_APP_URL = os.getenv("WEB_APP_URL", "https://sathaudit.streamlit.app").rstrip("/")
